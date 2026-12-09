@@ -1,0 +1,52 @@
+@startuml
+title UC-3, UC-4 - Select and Display Cafe Details
+skinparam responseMessageBelowArrow true
+autonumber
+actor User
+boundary "Web Interface\nLeaflet.js" as UI
+box "Cafe Discovery Service :8081" #LightGreen
+    control CafeController as CC
+    control CafeDiscoveryFacade as Facade
+    collections SearchCache as Cache
+end box
+
+opt Cafe selected from map
+    User -> UI : Click cafe marker
+    UI -> UI : Read cafe summary from results
+    UI --> User : Display name and keywords
+end
+User -> UI : Select list item or marker popup
+UI -> CC : GET /api/searches/{searchId}/cafes/{cafeId}
+CC -> Facade : getDetails(searchId, cafeId)
+Facade -> Cache : get(searchId)
+Cache --> Facade : CachedSearch or empty
+Facade -> Facade : Find cafe by identifier
+alt Search or cafe not found
+    Facade --> CC : CafeNotFoundException
+    CC --> UI : HTTP 404 CAFE_NOT_FOUND
+    UI --> User : Display error message
+else Cafe found
+    Facade --> CC : CafeResult
+    CC --> UI : HTTP 200 + Cafe details
+    UI --> User : Display cafe details page
+    note right of UI
+        Name
+        Distance
+        Address
+        Opening hours
+        Phone number
+        Keywords
+
+        Missing data is omitted
+        or shown as unknown.
+    end note
+    opt User selects address
+        User -> UI : Click address or map link
+        UI -> UI : Open external map at cafe location
+    end
+end
+note over UI, Cache
+    Details use previously cached results.
+    No Overpass API call or Kafka event.
+end note
+@enduml

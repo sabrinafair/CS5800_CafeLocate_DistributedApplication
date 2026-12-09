@@ -1,0 +1,200 @@
+@startuml
+title UC-1, UC-2, UC-3 - Distributed Cafe Search
+skinparam responseMessageBelowArrow true
+autonumber
+actor User
+boundary "Web Interface\nLeaflet.js" as UI
+box "Application Service :8082" #LightBlue
+    control SearchController as SC
+    participant "CafeSearchRequest.Builder" as Builder
+    control CafeRetrievalService as Retrieval
+    participant CafeProvider as Provider
+    participant ApplicationEventPublisher as Publisher
+    participant CafesRetrievedListener as Listener
+    participant CafeEventProducer as Producer
+end box
+participant "OpenStreetMap\nOverpass API" as API
+queue "Kafka\ncafe.search.retrieved" as Kafka
+box "Cafe Discovery Service :8081" #LightGreen
+    participant CafeEventConsumer as Consumer
+    control CafeDiscoveryFacade as Facade
+    participant CafeFilter as Filter
+    participant CafeSortStrategy as Strategy
+    collections SearchCache as Cache
+    control CafeController as CC
+end box
+
+alt UC-1 - List nearby cafes
+    User -> UI : Open application
+    UI -> UI : Obtain current location
+    opt Current location unavailable
+        UI --> User : Prompt for location
+        User -> UI : Select location on map
+    end
+    UI -> SC : POST /api/cafes/nearby
+    SC -> Builder : Set default criteria
+    note right of Builder
+        Radius: 20 miles
+        Keywords: none
+        Sort: nearest
+    end note
+else UC-2 - Search based on criteria
+    User -> UI : Open search criteria page
+    opt User changes location or location unavailable
+        User -> UI : Select location on map
+    end
+    User -> UI : Select radius and keywords
+    alt User cancels
+        User -> UI : Click Cancel
+        UI --> User : Preserve previous results
+    else User submits search
+        User -> UI : Click Search
+        UI -> SC : POST /api/cafes/search
+        SC -> Builder : Set selected criteria
+    end
+else UC-3 - Search using map
+    User -> UI : Open map
+    UI -> UI : Display available cafe markers
+    alt User searches visible area
+        User -> UI : Pan or zoom map
+        User -> UI : Click Search This Area
+        UI -> UI : Obtain visible geographic bounds
+        UI -> SC : POST /api/cafes/map-search
+        SC -> Builder : Set map center, bounds,\nkeywords and sorting
+        note right of Builder
+            Ignore previous radius.
+            Preserve selected keywords.
+        end note
+    else User updates search criteria
+        User -> UI : Open search criteria page
+        alt User cancels
+            User -> UI : Click Cancel
+            UI --> User : Preserve previous results
+        else User submits criteria
+            User -> UI : Click Search
+            UI -> SC : POST /api/cafes/search
+            SC -> Builder : Set radius-based criteria
+            UI -> UI : Set result display mode to map
+        end
+    end
+end
+
+opt Search request submitted
+    SC -> Builder : build()
+    alt Invalid search criteria
+        Builder --> SC : Validation error
+        SC --> UI : HTTP 400 INVALID_SEARCH_CRITERIA
+        UI --> User : Display error message
+    else Valid search criteria
+        Builder --> SC : CafeSearchRequest
+        SC -> Retrieval : submitSearch(request)
+        Retrieval -> Provider : retrieve(request)
+        Provider -> API : Execute Overpass query
+        alt API unavailable or timeout (10 seconds)
+            API --> Provider : Error or timeout
+            Provider --> Retrieval : UpstreamUnavailableException
+            Retrieval --> SC : Error
+            SC --> UI : HTTP 502 UPSTREAM_UNAVAILABLE
+            UI --> User : Display error
+            note over Retrieval, Kafka
+                No Kafka event is published.
+            end note
+        else Successful API response
+            API --> Provider : OpenStreetMap JSON
+            Provider -> Provider : Convert JSON to Cafe objects
+            Provider --> Retrieval : List<Cafe>
+            Retrieval -> Retrieval : Generate searchId
+            Retrieval -> Publisher : publishEvent(CafesRetrievedEvent)
+            Publisher -> Listener : onCafesRetrieved(event)
+            Listener -> Producer : publish(event)
+            Producer -> Kafka : Publish CafesRetrievedEvent\n(key = searchId)
+            alt Kafka publication fails
+                Kafka --> Producer : Publication error
+                Producer --> Listener : BrokerUnavailableException
+                Listener --> Publisher : Error
+                Publisher --> Retrieval : Error
+                Retrieval --> SC : Error
+                SC --> UI : HTTP 503 BROKER_UNAVAILABLE
+                UI --> User : Display error
+            else Kafka acknowledges publication
+                Kafka --> Producer : Acknowledgement
+                Producer --> Listener : Success
+                Listener --> Publisher : Complete
+                Publisher --> Retrieval : Complete
+                Retrieval --> SC : searchId
+                SC --> UI : HTTP 202 Accepted + searchId
+                UI --> User : Display loading indicator
+                par Process cafe search
+                    Kafka -> Consumer : Deliver CafesRetrievedEvent
+                    Consumer -> Facade : processSearch(event)
+                    Facade -> Cache : claim(searchId)
+                    alt Search already processed or claimed
+                        Cache --> Facade : false
+                        Facade --> Consumer : Ignore duplicate event
+                    else New search
+                        Cache --> Facade : true
+                        group Filter and sort results
+                            loop For each cafe
+                                Facade -> Filter : filter(cafe, request)
+                                note right of Filter
+                                    DistanceFilter (radius only)
+                                    KeywordFilter (AND)
+                                    MapBoundsFilter (bounds only)
+                                end note
+                                Filter --> Facade : Accepted or rejected
+                            end
+                            Facade -> Facade : Calculate distances
+                            Facade -> Strategy : sort(eligibleCafes)
+                            Strategy --> Facade : Sorted cafes
+                        end
+                        alt Processing successful
+                            Facade -> Cache : save(CachedSearch)
+                            note right of Cache
+                                Cache for 30 minutes.
+                                Cache empty results too.
+                            end note
+                            Cache --> Facade : Saved
+                            Facade --> Consumer : Complete
+                            Consumer -> Kafka : Acknowledge processing
+                        else Processing fails
+                            Facade -> Cache : release(searchId)
+                            Facade --> Consumer : Processing error
+                            note right of Consumer
+                                Allow Kafka consumer retry.
+                            end note
+                        end
+                    end
+                else Retrieve cafe search results
+                    loop Every second while unavailable, up to 10 seconds
+                        UI -> CC : GET /api/searches/{searchId}
+                        CC -> Facade : getResults(searchId, defaultSort)
+                        Facade -> Cache : get(searchId)
+                        alt Results unavailable
+                            Cache --> Facade : Not found
+                            Facade --> CC : SearchNotFoundException
+                            CC --> UI : HTTP 404 SEARCH_NOT_FOUND
+                            UI -> UI : Continue polling
+                        else Results available
+                            Cache --> Facade : CachedSearch
+                            Facade --> CC : List<CafeResult>
+                            CC --> UI : HTTP 200 + Results
+                            alt No matching cafes
+                                UI --> User : Display empty list or map
+                            else Map display mode
+                                UI -> UI : Render cafe markers
+                                UI --> User : Display updated map
+                            else List display mode
+                                UI --> User : Display cafe list
+                            end
+                            UI -> UI : Stop polling
+                        end
+                    end
+                    opt Polling deadline reached without results
+                        UI --> User : Results unavailable.\nPrompt user to retry.
+                    end
+                end
+            end
+        end
+    end
+end
+@enduml

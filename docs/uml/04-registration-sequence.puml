@@ -1,0 +1,58 @@
+@startuml
+title UC-5 - Account Registration
+skinparam responseMessageBelowArrow true
+autonumber
+actor User
+boundary "Web Interface" as UI
+box "Application Service :8082" #LightBlue
+    control AccountController as AC
+    control AccountService as Account
+    participant AuthenticationService as Auth
+    participant PasswordEncoder as Encoder
+    database UserRepository as Repo
+end box
+
+User -> UI : Click account icon
+UI --> User : Display Login / Create Account
+User -> UI : Select Create Account
+UI --> User : Display registration form
+User -> UI : Enter first name, last name,\nemail, username and password
+User -> UI : Click Create Account
+UI -> AC : POST /api/accounts
+AC -> AC : Validate registration input
+alt Missing or invalid fields
+    AC --> UI : HTTP 400 INVALID_ACCOUNT_INPUT
+    UI --> User : Display field validation errors
+else Valid registration information
+    AC -> Account : createAccount(request)
+    Account -> Repo : existsByEmail(email)
+    Repo --> Account : Email exists?
+    alt Email already registered
+        Account --> AC : AccountAlreadyExistsException
+        AC --> UI : HTTP 409 ACCOUNT_ALREADY_EXISTS
+        UI --> User : Redirect to login page
+    else Email available
+        Account -> Repo : existsByUsername(username)
+        Repo --> Account : Username exists?
+        alt Username already taken
+            Account --> AC : UsernameAlreadyExistsException
+            AC --> UI : HTTP 409 USERNAME_ALREADY_EXISTS
+            UI --> User : Select different username
+        else Username available
+            Account -> Encoder : encode(password)
+            Encoder --> Account : Password hash
+            Account -> Repo : save(user)
+            Repo --> Account : Saved User
+            Account --> AC : User
+            AC -> Auth : signIn(user)
+            Auth --> AC : Authenticated session
+            AC --> UI : HTTP 201 Created
+            UI --> User : Redirect to signed-in home page
+        end
+    end
+end
+note over Account, Repo
+    Enforce unique email and username in H2.
+    Store only hashed passwords.
+end note
+@enduml

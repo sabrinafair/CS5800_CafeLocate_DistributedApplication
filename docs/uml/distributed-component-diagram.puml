@@ -1,0 +1,99 @@
+@startuml
+title Cafe Discovery Application - Component Diagram
+
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+
+top to bottom direction
+
+actor User
+
+component "Web Browser" as Browser {
+    component "HTML / CSS / JavaScript" as Frontend
+    component "Leaflet.js" as Leaflet
+}
+
+rectangle "Application Service\nSpring Boot - Port 8082" {
+    component "Static Web Resources" as WebResources
+    component "Search REST API" as SearchAPI
+    component "Cafe Retrieval Service" as Retrieval
+    component "Provider Factory" as Factory
+    component "Overpass Adapter" as Adapter
+    component "Spring Event Publisher" as EventPublisher
+    component "Cafes Retrieved Listener" as Listener
+    component "Kafka Producer" as Producer
+    component "Account REST API" as AccountAPI
+    component "Account Service" as Account
+    component "Spring Security\nSession Authentication" as Security
+    database "Embedded H2\nUser Accounts" as H2
+}
+
+rectangle "Cafe Discovery Service\nSpring Boot - Port 8081" {
+    component "Kafka Consumer" as Consumer
+    component "Cafe Discovery Facade" as Facade
+    component "Filter Chain" as Filters
+    component "Sorting Strategies" as Sorting
+    component "Discovery REST API" as DiscoveryAPI
+    component "In-Memory Search Cache\n30-minute expiration" as Cache
+}
+
+cloud "External Public APIs" {
+    component "OpenStreetMap\nOverpass API" as Overpass
+    component "OpenStreetMap\nTile Service" as Tiles
+}
+component "Apache Kafka\nPort 9092\nTopic: cafe.search.retrieved" as Kafka
+
+' FRONTEND INTERACTIONS
+User --> Browser
+Browser --> WebResources : HTTP / Load pages
+Frontend --> Leaflet
+Leaflet --> Tiles : Retrieve map tiles
+Frontend --> SearchAPI : REST / POST search
+Frontend --> AccountAPI : REST / Register,\nLogin, Logout
+Frontend --> DiscoveryAPI : REST / GET results,\nSorting, Cafe details
+
+' APPLICATION SERVICE
+SearchAPI --> Retrieval
+Factory ..> Adapter : creates
+Retrieval --> Adapter
+Adapter --> Overpass : HTTP / Retrieve cafes
+Retrieval --> EventPublisher
+EventPublisher --> Listener : Notify observer
+Listener --> Producer
+Producer --> Kafka : Publish CafesRetrievedEvent
+AccountAPI --> Account
+AccountAPI --> Security
+Account --> H2 : Store users
+Security --> H2 : Retrieve user credentials
+
+' DISCOVERY SERVICE
+Kafka --> Consumer : Deliver event
+Consumer --> Facade
+Facade --> Filters
+Facade --> Sorting
+Facade --> Cache : Store and retrieve results
+DiscoveryAPI --> Facade
+
+note right of Kafka
+    Asynchronous communication.
+    Message key: searchId.
+    Producer waits for acknowledgement.
+end note
+
+note right of Cache
+    Temporary cafe data.
+    Indexed by search UUID.
+    Prevent duplicate processing.
+end note
+
+note bottom of H2
+    Stores account information only.
+    Owned by Application Service.
+end note
+
+note bottom of Browser
+    Cafe discovery is publicly accessible.
+    Accounts are not required for searching.
+end note
+
+@enduml

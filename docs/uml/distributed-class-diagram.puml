@@ -1,0 +1,528 @@
+@startuml
+title Cafe Discovery Application - Distributed Class Diagram
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+' ==========================================
+' SHARED DATA CONTRACTS
+' ==========================================
+
+package "Shared Contracts" {
+
+    class Cafe {
+        -id: String
+        -name: String
+        -location: GeoPoint
+        -address: String
+        -openingHours: String
+        -phoneNumber: String
+        -keywords: Set<Keyword>
+    }
+
+    class GeoPoint {
+        -latitude: double
+        -longitude: double
+    }
+
+    class MapBounds {
+        -north: double
+        -south: double
+        -east: double
+        -west: double
+        +contains(location: GeoPoint): boolean
+    }
+
+    enum Keyword {
+        COFFEE
+        TEA
+        BAKED_GOODS
+        WHEELCHAIR_ACCESSIBLE
+        DOG_FRIENDLY
+        WIFI
+        INDOOR_SEATING
+        OUTDOOR_SEATING
+    }
+
+    enum SortOrder {
+        NEAREST
+        ALPHABETICAL
+    }
+
+    class CafeSearchRequest {
+        -location: GeoPoint
+        -radiusMiles: Double
+        -keywords: Set<Keyword>
+        -mapBounds: MapBounds
+        -sortOrder: SortOrder
+    }
+
+    ' PATTERN 1: BUILDER
+
+    class "CafeSearchRequest.Builder" as SearchBuilder <<Builder>> {
+        +location(location: GeoPoint): Builder
+        +radiusMiles(radius: double): Builder
+        +keywords(keywords: Set<Keyword>): Builder
+        +mapBounds(bounds: MapBounds): Builder
+        +sortOrder(order: SortOrder): Builder
+        +build(): CafeSearchRequest
+    }
+
+    class CafesRetrievedEvent <<Event>> {
+        -searchId: UUID
+        -createdAt: Instant
+        -request: CafeSearchRequest
+        -cafes: List<Cafe>
+    }
+
+    SearchBuilder ..> CafeSearchRequest : builds
+
+    Cafe *-- GeoPoint
+    Cafe --> Keyword
+
+    CafeSearchRequest --> GeoPoint
+    CafeSearchRequest --> Keyword
+    CafeSearchRequest --> SortOrder
+    CafeSearchRequest --> "0..1" MapBounds
+
+    CafesRetrievedEvent --> CafeSearchRequest
+    CafesRetrievedEvent --> "0..*" Cafe
+
+    note right of CafeSearchRequest
+        Default radius: 20 miles
+        Default keywords: none
+        Default sorting: NEAREST
+
+        Radius and map bounds represent
+        alternative search modes.
+    end note
+}
+
+' ==========================================
+' APPLICATION SERVICE
+' ==========================================
+
+package "Application Service :8082" {
+
+    package "web" {
+
+        class SearchController <<RestController>> {
+            +listNearby(location: GeoPoint): SearchAccepted
+            +search(input: SearchInput): SearchAccepted
+            +searchMap(input: SearchInput): SearchAccepted
+        }
+
+        class AccountController <<RestController>> {
+            +register(request: RegistrationRequest): AccountResponse
+            +login(request: LoginRequest): AccountResponse
+            +logout(): void
+        }
+
+        class SearchInput <<DTO>> {
+            -location: GeoPoint
+            -radiusMiles: Double
+            -keywords: Set<Keyword>
+            -mapBounds: MapBounds
+            -sortOrder: SortOrder
+        }
+
+        class SearchAccepted <<DTO>> {
+            -searchId: UUID
+        }
+
+        class RegistrationRequest <<DTO>> {
+            -firstName: String
+            -lastName: String
+            -email: String
+            -username: String
+            -password: String
+        }
+
+        class LoginRequest <<DTO>> {
+            -identifier: String
+            -password: String
+        }
+
+        class AccountResponse <<DTO>> {
+            -userId: UUID
+            -firstName: String
+            -lastName: String
+            -email: String
+            -username: String
+        }
+
+        class ApplicationExceptionHandler <<ControllerAdvice>>
+    }
+
+    package "application" {
+
+        class CafeRetrievalService {
+            -provider: CafeProvider
+            -eventPublisher: ApplicationEventPublisher
+            +submitSearch(request: CafeSearchRequest): UUID
+        }
+
+        class AccountService {
+            -repository: UserRepository
+            -passwordEncoder: PasswordEncoder
+            +createAccount(request: RegistrationRequest): User
+        }
+
+        class AuthenticationService {
+            +signIn(user: User): void
+            +login(request: LoginRequest): User
+            +logout(): void
+        }
+    }
+
+    ' ======================================
+    ' PATTERN 2: ADAPTER
+    ' ======================================
+
+    package "adapter" {
+
+        interface CafeProvider {
+            +retrieve(request: CafeSearchRequest): List<Cafe>
+        }
+
+        class OverpassAdapter <<Adapter>> {
+            +retrieve(request: CafeSearchRequest): List<Cafe>
+            -buildQuery(request: CafeSearchRequest): String
+            -convertResponse(json: String): List<Cafe>
+        }
+
+        class MockCafeAdapter <<Adapter>> {
+            +retrieve(request: CafeSearchRequest): List<Cafe>
+        }
+
+        class OverpassClient {
+            -timeoutSeconds: int = 10
+            +executeQuery(query: String): String
+        }
+
+        class MockCafeDataSource {
+            +getCafes(): List<Cafe>
+        }
+    }
+
+    CafeProvider <|.. OverpassAdapter
+    CafeProvider <|.. MockCafeAdapter
+
+    OverpassAdapter --> OverpassClient
+    MockCafeAdapter --> MockCafeDataSource
+
+    ' ======================================
+    ' PATTERN 3: FACTORY METHOD
+    ' ======================================
+
+    package "factory" {
+
+        abstract class CafeProviderFactory <<Factory Method>> {
+            {abstract} +createProvider(): CafeProvider
+        }
+
+        class OverpassProviderFactory {
+            +createProvider(): CafeProvider
+        }
+
+        class MockProviderFactory {
+            +createProvider(): CafeProvider
+        }
+    }
+
+    CafeProviderFactory <|-- OverpassProviderFactory
+    CafeProviderFactory <|-- MockProviderFactory
+
+    OverpassProviderFactory ..> OverpassAdapter : creates
+    MockProviderFactory ..> MockCafeAdapter : creates
+
+    ' ======================================
+    ' PATTERN 4: OBSERVER
+    ' ======================================
+
+    package "event" {
+
+        interface ApplicationEventPublisher <<Spring Framework>> {
+            +publishEvent(event: Object): void
+        }
+
+        class CafesRetrievedListener <<Observer>> {
+            +onCafesRetrieved(event: CafesRetrievedEvent): void
+        }
+
+        class CafeEventProducer <<KafkaProducer>> {
+            +publish(event: CafesRetrievedEvent): void
+        }
+    }
+
+    CafeRetrievalService --> ApplicationEventPublisher
+    CafeRetrievalService ..> CafesRetrievedEvent : creates
+
+    CafesRetrievedListener ..> CafesRetrievedEvent : observes
+    CafesRetrievedListener --> CafeEventProducer
+
+    note right of CafeEventProducer
+        Topic: cafe.search.retrieved
+        Key: searchId
+        Wait for broker acknowledgement.
+    end note
+
+    ' ======================================
+    ' ACCOUNT MANAGEMENT
+    ' ======================================
+
+    package "account" {
+
+        class User <<Entity>> {
+            -userId: UUID
+            -firstName: String
+            -lastName: String
+            -email: String
+            -username: String
+            -passwordHash: String
+        }
+
+        interface UserRepository {
+            +existsByEmail(email: String): boolean
+            +existsByUsername(username: String): boolean
+            +findByEmail(email: String): Optional<User>
+            +findByUsername(username: String): Optional<User>
+            +save(user: User): User
+        }
+
+        interface PasswordEncoder <<Spring Security>> {
+            +encode(password: String): String
+            +matches(password: String, hash: String): boolean
+        }
+    }
+
+    UserRepository ..> User
+
+    note right of UserRepository
+        Spring Data JPA
+        Embedded H2 database
+        Unique email and username
+    end note
+
+    AccountController --> AccountService
+    AccountController --> AuthenticationService
+    AccountController ..> RegistrationRequest
+    AccountController ..> LoginRequest
+    AccountController ..> AccountResponse
+
+    AccountService --> UserRepository
+    AccountService --> PasswordEncoder
+    AuthenticationService --> UserRepository
+    AuthenticationService --> PasswordEncoder
+
+    note right of AuthenticationService
+        Spring Security sessions.
+        Account creation signs user in.
+        Logout invalidates session.
+    end note
+
+    ' ======================================
+    ' APPLICATION CONFIGURATION
+    ' ======================================
+
+    class ApplicationConfig <<Configuration>> {
+        +cafeProvider(): CafeProvider
+    }
+
+    ApplicationConfig --> CafeProviderFactory : selects factory
+
+    SearchController --> CafeRetrievalService
+    SearchController ..> SearchBuilder : builds request
+    SearchController ..> SearchInput
+    SearchController ..> SearchAccepted
+
+    CafeRetrievalService --> CafeProvider
+}
+
+' ==========================================
+' CAFE DISCOVERY SERVICE
+' ==========================================
+
+package "Cafe Discovery Service :8081" {
+
+    package "web" {
+
+        class CafeController <<RestController>> {
+            +getResults(searchId: UUID, sort: SortOrder): List<CafeResult>
+            +getDetails(searchId: UUID, cafeId: String): CafeResult
+        }
+
+        class DiscoveryExceptionHandler <<ControllerAdvice>>
+    }
+
+    package "event" {
+
+        class CafeEventConsumer <<KafkaConsumer>> {
+            +consume(event: CafesRetrievedEvent): void
+        }
+    }
+
+    ' ======================================
+    ' PATTERN 5: FACADE
+    ' ======================================
+
+    package "application" {
+
+        class CafeDiscoveryFacade <<Facade>> {
+            -filterChain: CafeFilter
+            -sortStrategies: Map<SortOrder, CafeSortStrategy>
+            -cache: SearchCache
+
+            +processSearch(event: CafesRetrievedEvent): void
+            +getResults(searchId: UUID, sort: SortOrder): List<CafeResult>
+            +getDetails(searchId: UUID, cafeId: String): CafeResult
+        }
+    }
+
+    ' ======================================
+    ' PATTERN 6: CHAIN OF RESPONSIBILITY
+    ' ======================================
+
+    package "filter" {
+
+        abstract class CafeFilter <<Handler>> {
+            -next: CafeFilter
+
+            +CafeFilter(next: CafeFilter)
+            +filter(cafe: Cafe, request: CafeSearchRequest): boolean
+            {abstract} #matches(cafe: Cafe, request: CafeSearchRequest): boolean
+        }
+
+        class DistanceFilter
+        class KeywordFilter
+        class MapBoundsFilter
+
+        class DistanceCalculator {
+            +calculateMiles(from: GeoPoint, to: GeoPoint): double
+        }
+    }
+
+    CafeFilter <|-- DistanceFilter
+    CafeFilter <|-- KeywordFilter
+    CafeFilter <|-- MapBoundsFilter
+
+    CafeFilter --> "0..1" CafeFilter : next
+
+    DistanceFilter --> DistanceCalculator
+
+    note right of DistanceFilter
+        Haversine distance.
+        Skip for map-bound searches.
+    end note
+
+    note right of KeywordFilter
+        AND logic.
+        All selected keywords must match.
+        Unknown keywords fail the filter.
+        No selection accepts all cafes.
+    end note
+
+    note right of MapBoundsFilter
+        Check visible map boundaries.
+        Skip for radius searches.
+    end note
+
+    ' ======================================
+    ' PATTERN 7: STRATEGY
+    ' ======================================
+
+    package "strategy" {
+
+        interface CafeSortStrategy <<Strategy>> {
+            +sort(cafes: List<CafeResult>): List<CafeResult>
+        }
+
+        class NearestSortStrategy {
+            +sort(cafes: List<CafeResult>): List<CafeResult>
+        }
+
+        class AlphabeticalSortStrategy {
+            +sort(cafes: List<CafeResult>): List<CafeResult>
+        }
+    }
+
+    CafeSortStrategy <|.. NearestSortStrategy
+    CafeSortStrategy <|.. AlphabeticalSortStrategy
+
+    ' ======================================
+    ' IN-MEMORY STORAGE
+    ' ======================================
+
+    package "cache" {
+
+        class CafeResult {
+            -cafe: Cafe
+            -distanceMiles: double
+        }
+
+        class CachedSearch {
+            -searchId: UUID
+            -createdAt: Instant
+            -expiresAt: Instant
+            -defaultSort: SortOrder
+            -results: List<CafeResult>
+        }
+
+        class SearchCache {
+            -searches: Map<UUID, CachedSearch>
+            -processingIds: Set<UUID>
+            -expirationMinutes: int = 30
+
+            +claim(searchId: UUID): boolean
+            +save(search: CachedSearch): void
+            +get(searchId: UUID): Optional<CachedSearch>
+            +release(searchId: UUID): void
+            +removeExpired(): void
+        }
+    }
+
+    CachedSearch *-- "0..*" CafeResult
+    CafeResult --> Cafe
+
+    SearchCache --> "0..*" CachedSearch
+
+    note right of SearchCache
+        Thread-safe in-memory cache.
+        Atomic duplicate-event checks.
+        Expire results after 30 minutes.
+        No permanent cafe storage.
+    end note
+
+    ' ======================================
+    ' DISCOVERY CONFIGURATION
+    ' ======================================
+
+    class DiscoveryConfig <<Configuration>> {
+        +filterChain(): CafeFilter
+        +sortStrategies(): Map
+    }
+
+    DiscoveryConfig ..> CafeFilter : assembles chain
+    DiscoveryConfig ..> CafeSortStrategy : configures
+
+    CafeEventConsumer --> CafeDiscoveryFacade
+    CafeEventConsumer ..> CafesRetrievedEvent
+
+    CafeController --> CafeDiscoveryFacade
+
+    CafeDiscoveryFacade --> CafeFilter : first handler
+    CafeDiscoveryFacade --> CafeSortStrategy : selects
+    CafeDiscoveryFacade --> SearchCache
+    CafeDiscoveryFacade --> DistanceCalculator
+    CafeDiscoveryFacade ..> CafesRetrievedEvent
+}
+
+CafeEventProducer ..> CafeEventConsumer : Serialized Kafka event
+
+note bottom of CafesRetrievedEvent
+    Shared JSON message contract.
+    No account information or passwords.
+end note
+
+@enduml

@@ -1,0 +1,35 @@
+@startuml
+title UC-6 - Login
+skinparam responseMessageBelowArrow true
+autonumber
+actor User
+boundary "Web Interface" as UI
+box "Application Service :8082" #LightBlue
+    control AccountController as AC
+    participant AuthenticationService as Auth
+    database UserRepository as Repo
+    participant PasswordEncoder as Encoder
+end box
+
+User -> UI : Select Login
+UI --> User : Display login form
+User -> UI : Enter email or username and password
+UI -> AC : POST /api/accounts/login
+AC -> Auth : login(request)
+Auth -> Repo : Find user by email or username
+Repo --> Auth : Optional<User>
+opt User exists
+    Auth -> Encoder : matches(password, passwordHash)
+    Encoder --> Auth : Password matches?
+end
+alt Invalid credentials
+    Auth --> AC : AuthenticationException
+    AC --> UI : HTTP 401 INVALID_CREDENTIALS
+    UI --> User : Display login error
+else Valid credentials
+    Auth -> Auth : Establish authenticated session
+    Auth --> AC : User
+    AC --> UI : HTTP 200
+    UI --> User : Redirect to signed-in home page
+end
+@enduml

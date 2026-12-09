@@ -1,0 +1,35 @@
+@startuml
+title UC-1, UC-2 - Sort Cached Cafe Results
+skinparam responseMessageBelowArrow true
+autonumber
+actor User
+boundary "Web Interface" as UI
+box "Cafe Discovery Service :8081" #LightGreen
+    control CafeController as CC
+    control CafeDiscoveryFacade as Facade
+    collections SearchCache as Cache
+    participant CafeSortStrategy as Strategy
+end box
+
+User -> UI : Select Nearest or Alphabetical
+UI -> CC : GET /api/searches/{searchId}?sort=...
+CC -> Facade : getResults(searchId, sort)
+Facade -> Cache : get(searchId)
+alt Cache expired or unknown
+    Cache --> Facade : Not found
+    Facade --> CC : SearchNotFoundException
+    CC --> UI : HTTP 404 SEARCH_NOT_FOUND
+    UI --> User : Prompt to search again
+else Cached results available
+    Cache --> Facade : CachedSearch
+    Facade -> Strategy : sort(cachedResults)
+    Strategy --> Facade : Reordered results
+    Facade --> CC : List<CafeResult>
+    CC --> UI : HTTP 200 + Results
+    UI --> User : Display reordered results
+    note over UI, Cache
+        No Overpass API call.
+        No Kafka event.
+    end note
+end
+@enduml

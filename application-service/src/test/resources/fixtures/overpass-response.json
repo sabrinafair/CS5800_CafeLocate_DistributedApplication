@@ -1,0 +1,14 @@
+{
+  "elements": [
+    {"type":"node","id":123,"lat":34.05,"lon":-117.75,"tags":{"amenity":"cafe","name":" All Tags Cafe ","drink:tea":"yes","pastry":"yes","wheelchair":"yes","dog":"yes","internet_access":"wlan","indoor_seating":"yes","outdoor_seating":"yes","addr:housenumber":"10","addr:street":"Main St","addr:city":"Pomona","addr:state":"CA","addr:postcode":"91768","opening_hours":"Mo-Fr 08:00-17:00","contact:phone":"555-0100"}},
+    {"type":"way","id":123,"center":{"lat":34.06,"lon":-117.75},"tags":{"shop":"bakery","name":"Coffee Bakery","coffee":"yes","food:cake":"yes"}},
+    {"type":"relation","id":123,"center":{"lat":34.07,"lon":-117.75},"tags":{"shop":"bakery","name":"Bagel Bakery","drink:coffee":"yes","food:bagel":"yes"}},
+    {"type":"node","id":124,"lat":34.08,"lon":-117.75,"tags":{"shop":"bakery","name":"Plain Bakery","wheelchair":"limited","dog":"no","internet_access":"yes","outdoor_seating":"unknown"}},
+    {"type":"node","id":125,"lat":34.09,"lon":-117.75,"tags":{"amenity":"cafe"}},
+    {"type":"node","id":126,"lat":34.10,"lon":-117.75,"tags":{"shop":"bakery","name":"  "}},
+    {"type":"node","id":127,"lat":34.11,"lon":-117.75,"tags":{"amenity":"restaurant","name":"Restaurant","coffee":"yes"}},
+    {"type":"way","id":128,"tags":{"amenity":"cafe","name":"Missing Coordinates"}},
+    {"type":"node","id":129,"lat":95,"lon":-117.75,"tags":{"amenity":"cafe","name":"Invalid Coordinates"}},
+    {"type":"node","id":123,"lat":34.05,"lon":-117.75,"tags":{"amenity":"cafe","name":"Duplicate"}}
+  ]
+}

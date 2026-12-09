@@ -1,0 +1,19 @@
+@startuml
+title UC-7 - Logout
+skinparam responseMessageBelowArrow true
+autonumber
+actor User
+boundary "Web Interface" as UI
+box "Application Service :8082" #LightBlue
+    control AccountController as AC
+    participant AuthenticationService as Auth
+end box
+
+User -> UI : Select Logout
+UI -> AC : POST /api/accounts/logout
+AC -> Auth : logout()
+Auth -> Auth : Invalidate session\nand clear authentication
+Auth --> AC : Complete
+AC --> UI : HTTP 204 No Content
+UI --> User : Display signed-out home page
+@enduml
