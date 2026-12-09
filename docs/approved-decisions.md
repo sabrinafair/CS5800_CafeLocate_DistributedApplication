@@ -1,6 +1,6 @@
 # Approved clarifications and implementation decisions
 
-Based on the original 23-page specification, assignment guidelines and subsequent approval conversation. Original UML files are unchanged.
+Based on the original 23-page specification, assignment guidelines and subsequent approval conversation. Original UML files were unchanged through Stage 7; the user-approved Geoapify extension updates the affected class, component and search sequence diagrams and adds a city sequence.
 
 - AC-14 and AC-15 refer to successful Kafka café processing and duplicate café events, not accounts. Observer follows UML, not obsolete page 23 wording. AC-4 refers to completed GET results.
 - Eligible establishments: `amenity=cafe` or `shop=bakery`. Exclude unnamed establishments. OSM IDs use `node-123`, `way-123` or `relation-123`.
@@ -61,3 +61,12 @@ Based on the original 23-page specification, assignment guidelines and subsequen
 - Existing HTML routes share one HTML shell, with a small MVC page controller inserting escaped session principal, discovery origin and tile URL. No new REST API. Page GETs are no-store; account menu refreshes the current page's session marker on demand. JavaScript reads XSRF-TOKEN before account POSTs. No credentials or authentication flag in browser storage.
 - Tab-scoped sessionStorage retains only the active search UUID/criteria and map/list navigation state, not saved account preferences or search history. Cached results remain server-owned; navigation fetches them again and does not perform another Overpass request. Failed search retains prior completed results. Initial chosen location is retained for retry.
 - Leaflet 1.9.4 CDN pinned with integrity hashes; loaded only for map views. OSM tile URL configurable with attribution; real map needs internet. Radius fit uses Haversine-derived equal-latitude longitude span and fractional Web Mercator zoom, constrained by supported projection/zoom; after manual pan/zoom, resizing preserves the user view. Map-area search uses visible bounds, not radius. No new Maven dependencies.
+
+
+## Stage 7 extension (approved December 8, 2026)
+
+- User reported Overpass permanent-ban response, alternative Overpass database error, and successful direct PowerShell Geoapify Places HTTP 200 with OSM tags. Add a third configurable provider, no automatic fallback; retain Overpass/default and Mock.
+- Shared exact OSM eligibility/keyword rules; raw type/ID; normalized name/details fallback only, never normalized keyword inference. Existing discovery AND logic unchanged. One 10-second deadline across pages and split bounds; 500 features per page, 20 page-request guard, fail on incomplete pagination rather than silently truncate.
+- Secret `GEOAPIFY_API_KEY` stays in Application Service process environment. Server-only requests, sanitized errors, no raw body in browser. Missing key fails startup only if Geoapify is selected; otherwise autocomplete degrades gracefully. No new dependencies.
+- Approved city lookup: existing location control opens picker with city input, 400 ms debounce, at most five suggestions, city/state/country labels, current-location and manual-map options. City selection centers picker; Use location confirms draft; Search applies criteria; Cancel preserves active results. Existing initial/manual/current-location behavior retained outside city flow. Same styling, exact coffee-cup SVG favicon and brand color. Subtle service attribution links required by Geoapify.
+- Specifications and AC-23–30 in amendment/acceptance criteria; affected UML updated; unrelated diagrams unchanged. No new patterns or changes to shared contracts, Kafka/Discovery/H2 architecture.

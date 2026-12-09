@@ -1,8 +1,10 @@
 import { KEYWORDS, validRadius, validLocation, request, pollResults } from './core.js';
+import { cityAutocomplete, cityLabel } from './autocomplete.js';
 import { icon, fillIcons } from './icons.js';
 import { loadLeaflet, makeMap, fitRadius, mapCriteria, cafeMarker, coords, point } from './maps.js';
 const $ = (s, root = document) => root.querySelector(s), main = $('#main');
 const meta = n => $(`meta[name="${n}"]`).content, discovery = meta('discovery-origin').replace(/\/$/, '');
+const geoCredit = '<p class="data-credit">Place data powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>';
 const storageKey = 'cafelocate.current-search';
 const defaults = () => ({ location: null, locationLabel: 'Choose location', radiusMiles: 20, keywords: [], sortOrder: 'NEAREST', mode: 'radius', searchId: null, mobileView: 'list', mapView: null });
 function loadState() { try {
@@ -93,39 +95,67 @@ finally {
     busy = false;
     onBusy?.(false);
 } }
-// Manual location picker: selection is draft state until confirmed.
-let picker = null, pickerMarker = null, pickerSelection = null, pickerCallback = null, pickerToken = 0;
-const dialog = $('#location-dialog'), confirm = $('#confirm-location');
-function closePicker() { if (dialog.open)
-    dialog.close(); }
+// Location selection is draft state until confirmed. City selection never submits a cafe search.
+let picker = null, pickerL = null, pickerMarker = null, pickerSelection = null, pickerCallback = null, pickerToken = 0, pickerLabel = '', pickerKind = 'manual', locationRevision = 0;
+const dialog = $('#location-dialog'), confirm = $('#confirm-location'), cityInput = $('#city-input'), suggestions = $('#city-suggestions');
+const autocomplete = cityAutocomplete({ onResults: cities => {
+    suggestions.replaceChildren(); suggestions.hidden = !cities.length;
+    for (const city of cities) {
+        const li = element('li'), button = element('button', null, cityLabel(city));
+        button.type = 'button'; button.onclick = () => {
+            autocomplete.cancel(); cityInput.value = cityLabel(city);
+            selectPicker(city.location, cityLabel(city), 'city'); confirm.focus();
+        }; li.append(button); suggestions.append(li);
+    }
+}, onStatus: text => $('#city-status').textContent = text });
+cityInput.oninput = () => { locationRevision++; confirm.disabled = Boolean(cityInput.value.trim()) || !pickerSelection; autocomplete.input(cityInput.value); };
+cityInput.onkeydown = e => { if (e.key === 'Enter' || e.key === 'ArrowDown') { const first = suggestions.querySelector('button'); if (first) { e.preventDefault(); first.focus(); } } };
+function selectPicker(p, label, kind) {
+    locationRevision++; pickerSelection = p; pickerLabel = label; pickerKind = kind; confirm.disabled = false;
+    $('#picker-status').textContent = label;
+    if (picker) {
+        if (pickerMarker) pickerMarker.setLatLng(coords(p)); else pickerMarker = pickerL.marker(coords(p)).addTo(picker);
+        if (kind !== 'manual') picker.setView(coords(p), 11);
+    }
+}
+function closePicker() { if (dialog.open) dialog.close(); }
 $('#close-location').onclick = closePicker;
 $('#cancel-location').onclick = closePicker;
-dialog.addEventListener('close', () => { pickerToken++; if (picker) {
-    picker.remove();
-    picker = null;
-} pickerMarker = null; pickerSelection = null; pickerCallback = null; });
-confirm.onclick = () => { if (!pickerSelection)
-    return; const chosen = pickerSelection, callback = pickerCallback; closePicker(); callback?.(chosen); };
-async function openPicker(initial, callback) { if (dialog.open)
-    return; const token = ++pickerToken; pickerCallback = callback; pickerSelection = validLocation(initial) ? initial : null; confirm.disabled = !pickerSelection; $('#picker-status').textContent = pickerSelection ? placeLabel(pickerSelection) : 'Loading map…'; dialog.showModal(); try {
-    const L = await loadLeaflet();
-    if (token !== pickerToken || !dialog.open)
-        return;
-    picker = makeMap(L, $('#picker-map'), () => { $('#picker-status').textContent = 'Map tiles unavailable; check your connection.'; });
-    picker.setView(pickerSelection ? coords(pickerSelection) : [20, 0], pickerSelection ? 11 : 2);
-    if (pickerSelection)
-        pickerMarker = L.marker(coords(pickerSelection)).addTo(picker);
-    picker.on('click', e => { pickerSelection = point(e.latlng); if (pickerMarker)
-        pickerMarker.setLatLng(coords(pickerSelection));
-    else
-        pickerMarker = L.marker(coords(pickerSelection)).addTo(picker); $('#picker-status').textContent = placeLabel(pickerSelection); confirm.disabled = false; });
-    picker.invalidateSize();
-    $('#picker-status').textContent = pickerSelection ? placeLabel(pickerSelection) : 'Select a point on the map.';
+dialog.addEventListener('close', () => { pickerToken++; locationRevision++; autocomplete.cancel(); if (picker) picker.remove(); picker = null; pickerL = null; pickerMarker = null; pickerSelection = null; pickerCallback = null; });
+confirm.onclick = () => { if (!pickerSelection) return; const chosen = pickerSelection, label = pickerLabel, kind = pickerKind, callback = pickerCallback; closePicker(); callback?.(chosen, label, kind); };
+$('#picker-current').onclick = () => {
+    autocomplete.cancel(); cityInput.value = ''; const revision = ++locationRevision, token = pickerToken;
+    if (!navigator.geolocation) { $('#picker-status').textContent = 'Current location unavailable. Select a city or point on the map.'; return; }
+    $('#picker-status').textContent = 'Finding your current location…';
+    navigator.geolocation.getCurrentPosition(p => {
+        if (dialog.open && token === pickerToken && revision === locationRevision)
+            selectPicker({latitude:p.coords.latitude, longitude:p.coords.longitude}, 'Current location', 'current');
+    }, () => { if (dialog.open && token === pickerToken && revision === locationRevision) $('#picker-status').textContent = 'Current location unavailable. Select a city or point on the map.'; }, {timeout:8000, maximumAge:0});
+};
+async function openPicker(initial, callback, initialLabel = null) {
+    if (dialog.open) return;
+    locationRevision++; const token = ++pickerToken; pickerCallback = callback; pickerSelection = validLocation(initial) ? initial : null;
+    pickerLabel = pickerSelection ? initialLabel || placeLabel(pickerSelection) : ''; pickerKind = 'manual';
+    autocomplete.cancel(); cityInput.value = ''; confirm.disabled = !pickerSelection;
+    $('#picker-status').textContent = pickerLabel || 'Loading map…'; dialog.showModal(); cityInput.focus();
+    try {
+        const L = await loadLeaflet(); if (token !== pickerToken || !dialog.open) return;
+        pickerL = L; picker = makeMap(L, $('#picker-map'), () => { $('#picker-status').textContent = 'Map tiles unavailable; check your connection. You can still use city suggestions.'; });
+        picker.setView(pickerSelection ? coords(pickerSelection) : [20, 0], pickerSelection ? 11 : 2);
+        if (pickerSelection) pickerMarker = L.marker(coords(pickerSelection)).addTo(picker);
+        picker.on('click', e => { autocomplete.cancel(); cityInput.value = ''; const p = point(e.latlng); selectPicker(p, placeLabel(p), 'manual'); });
+        picker.invalidateSize(); $('#picker-status').textContent = pickerLabel || 'Select a point on the map.';
+    } catch (e) { if (token === pickerToken) $('#picker-status').textContent = 'Map unavailable. You can still choose a city or current location.'; }
 }
-catch (e) {
-    if (token === pickerToken)
-        $('#picker-status').textContent = message(e);
-} }
+// A city picked from the home toolbar becomes a transient criteria draft; old results stay intact.
+// URL carries only selected city label/coordinates (no credentials); Cancel discards it.
+function chooseHomeLocation(p, label, kind) {
+    if (kind === 'city') {
+        const query = new URLSearchParams({city:label, lat:String(p.latitude), lon:String(p.longitude)});
+        go('/search.html?' + query); return;
+    }
+    locationSearch(p, label, !state.searchId && !validLocation(state.location));
+}
 function setHomeBusy(value) { ['#choose-location', '#filter', '#sort', '#area-search'].forEach(s => { const n = $(s); if (n)
     n.disabled = value || (s === '#area-search' && !homeMap); }); }
 function locationSearch(p, label, nearby = false) {
@@ -144,8 +174,8 @@ function locationSearch(p, label, nearby = false) {
 function setupHome() {
     if (location.pathname === '/map.html')
         state.mobileView = 'map';
-    main.innerHTML = `<div class="toolbar">${locationButton()}<button id="filter" class="icon-button filter-button" aria-label="Search criteria">${icon('filter')}</button></div><div class="mobile-tabs"><button id="show-list">${icon('list')} Cafe List</button><button id="show-map">${icon('map')} Map</button></div><p class="notice" id="notice" role="status" aria-live="polite"></p><div class="workspace" id="workspace"><section class="map-panel" aria-label="Cafe map"><div id="home-map" class="map"></div><button id="area-search" class="primary map-search-button" disabled>Search This Area</button><p class="map-message" id="map-message" hidden></p></section><section class="list-panel" aria-label="Cafe list"><div class="list-heading"><h1 class="eyebrow">Caf&eacute; List</h1><select id="sort" class="sort" aria-label="Sort cafes"><option value="NEAREST">Nearest</option><option value="ALPHABETICAL">Alphabetical A–Z</option></select></div><hr class="divider"><p class="result-count" id="result-count"></p><div class="cafe-list" id="cafe-list" aria-live="polite"></div></section></div>`;
-    $('#choose-location').onclick = () => openPicker(state.location, p => locationSearch(p, placeLabel(p), !state.searchId));
+    main.innerHTML = `<div class="toolbar">${locationButton()}<button id="filter" class="icon-button filter-button" aria-label="Search criteria">${icon('filter')}</button></div><div class="mobile-tabs"><button id="show-list">${icon('list')} Cafe List</button><button id="show-map">${icon('map')} Map</button></div><p class="notice" id="notice" role="status" aria-live="polite"></p><div class="workspace" id="workspace"><section class="map-panel" aria-label="Cafe map"><div id="home-map" class="map"></div><button id="area-search" class="primary map-search-button" disabled>Search This Area</button><p class="map-message" id="map-message" hidden></p></section><section class="list-panel" aria-label="Cafe list"><div class="list-heading"><h1 class="eyebrow">Caf&eacute; List</h1><select id="sort" class="sort" aria-label="Sort cafes"><option value="NEAREST">Nearest</option><option value="ALPHABETICAL">Alphabetical A–Z</option></select></div><hr class="divider"><p class="result-count" id="result-count"></p><div class="cafe-list" id="cafe-list" aria-live="polite"></div>${meta('cafe-provider') === 'geoapify' ? geoCredit : ''}</section></div>`;
+    $('#choose-location').onclick = () => openPicker(state.location, chooseHomeLocation, state.locationLabel);
     $('#filter').onclick = () => { if (homeMap)
         rememberMap(); go('/search.html'); };
     $('#show-list').onclick = () => switchTab('list');
@@ -171,13 +201,14 @@ function setupHome() {
         notice('Finding your current location…');
         if (!navigator.geolocation) {
             notice('Location is unavailable. Select a location on the map.', true);
-            openPicker(null, p => locationSearch(p, placeLabel(p), true));
+            openPicker(null, chooseHomeLocation);
             return;
         }
-        navigator.geolocation.getCurrentPosition(p => { if (!state.searchId && !busy && !dialog.open)
-            locationSearch({ latitude: p.coords.latitude, longitude: p.coords.longitude }, 'Current location', true); }, () => { if (!state.searchId && !busy) {
+        const initialRevision = locationRevision;
+        navigator.geolocation.getCurrentPosition(p => { if (!state.searchId && !busy && !dialog.open && initialRevision === locationRevision)
+            locationSearch({ latitude: p.coords.latitude, longitude: p.coords.longitude }, 'Current location', true); }, () => { if (!state.searchId && !busy && initialRevision === locationRevision) {
             notice('Current location unavailable. Select a location on the map.', true);
-            openPicker(null, p => locationSearch(p, placeLabel(p), true));
+            openPicker(null, chooseHomeLocation);
         } }, { timeout: 8000, maximumAge: 0 });
     }
     else {
@@ -234,6 +265,7 @@ async function ensureHomeMap() { const node = $('#home-map'); if (!node || node.
     if (node.clientWidth === 0)
         return;
     homeMap = makeMap(homeL, node, () => mapError('Map tiles unavailable. Check your connection.'));
+    if (meta('cafe-provider') === 'geoapify') homeMap.attributionControl.addAttribution('Powered by <a href="https://www.geoapify.com/">Geoapify</a>');
     mapLayer = homeL.layerGroup().addTo(homeMap);
     mapProgrammatic = true;
     const saved = state.mapView;
@@ -281,7 +313,12 @@ window.addEventListener('resize', () => { if ($('#home-map'))
     ensureHomeMap(); });
 function setupCriteria() {
     let draft = { location: state.location, locationLabel: state.locationLabel, radiusMiles: state.radiusMiles, keywords: [...state.keywords], sortOrder: state.sortOrder };
-    main.innerHTML = `<form class="narrow" id="criteria-form" novalidate><h1 class="eyebrow">Search Criteria</h1><hr class="divider"><p class="notice" id="notice" role="status"></p><section class="section"><h2 class="section-label">Location</h2>${locationButton()}<p class="muted">Select a different location using the map.</p></section><section class="section"><h2 class="section-label">Search radius</h2><div class="radius-panel"><div class="radius-row">${icon('pin')}<label for="radius-number">Distance from location</label><input type="number" id="radius-number" min="1" max="50" step="any" required><span>mi</span></div><input type="range" class="range" id="radius-slider" min="1" max="50" step="any" aria-label="Search radius in miles"><div class="range-labels muted"><span>1 mi</span><span>50 mi</span></div></div><p class="muted" id="radius-help"></p></section><hr class="divider"><section class="section"><div class="section-heading"><h2 class="section-label">Keywords</h2><span class="muted" id="selected-count"></span></div><div class="keyword-grid" id="keyword-grid"></div><p class="muted" id="keyword-help"></p></section><hr class="divider"><div class="actions"><a class="text-button" href="${homePath()}">Cancel</a><button class="primary" id="submit-criteria">${icon('search')} Search</button></div></form>`;
+    const params = new URLSearchParams(location.search);
+    if (params.get('city') && params.get('lat')?.trim() && params.get('lon')?.trim()) {
+        const p = {latitude:Number(params.get('lat')), longitude:Number(params.get('lon'))};
+        if (validLocation(p)) { draft.location = p; draft.locationLabel = params.get('city').slice(0,360); }
+    }
+    main.innerHTML = `<form class="narrow" id="criteria-form" novalidate><h1 class="eyebrow">Search Criteria</h1><hr class="divider"><p class="notice" id="notice" role="status"></p><section class="section"><h2 class="section-label">Location</h2>${locationButton()}<p class="muted">Choose a city, current location or a point on the map.</p></section><section class="section"><h2 class="section-label">Search radius</h2><div class="radius-panel"><div class="radius-row">${icon('pin')}<label for="radius-number">Distance from location</label><input type="number" id="radius-number" min="1" max="50" step="any" required><span>mi</span></div><input type="range" class="range" id="radius-slider" min="1" max="50" step="any" aria-label="Search radius in miles"><div class="range-labels muted"><span>1 mi</span><span>50 mi</span></div></div><p class="muted" id="radius-help"></p></section><hr class="divider"><section class="section"><div class="section-heading"><h2 class="section-label">Keywords</h2><span class="muted" id="selected-count"></span></div><div class="keyword-grid" id="keyword-grid"></div><p class="muted" id="keyword-help"></p></section><hr class="divider"><div class="actions"><a class="text-button" href="${homePath()}">Cancel</a><button class="primary" id="submit-criteria">${icon('search')} Search</button></div></form>`;
     const n = $('#radius-number'), s = $('#radius-slider');
     n.value = s.value = draft.radiusMiles;
     function radiusUI() { s.style.setProperty('--fill', `${(Number(s.value) - 1) / 49 * 100}%`); $('#radius-help').textContent = validRadius(n.valueAsNumber) ? `Search within ${n.value} miles of your selected location.` : 'Enter a radius between 1 and 50 miles.'; }
@@ -300,7 +337,7 @@ function setupCriteria() {
         $('#keyword-grid').append(b);
     }
     refreshDraft();
-    $('#choose-location').onclick = () => openPicker(draft.location, p => { draft.location = p; draft.locationLabel = placeLabel(p); refreshDraft(); });
+    $('#choose-location').onclick = () => openPicker(draft.location, (p, label) => { draft.location = p; draft.locationLabel = label; refreshDraft(); }, draft.locationLabel);
     $('#criteria-form').onsubmit = e => { e.preventDefault(); if (!validLocation(draft.location)) {
         notice('Choose a search location.', true);
         return;
@@ -351,6 +388,7 @@ async function setupDetails() { main.innerHTML = `<div class="narrow">${back()}<
         row.append(i, v);
         content.append(row);
     }
+    if (meta('cafe-provider') === 'geoapify') content.insertAdjacentHTML('beforeend', geoCredit);
     notice();
 }
 catch (e) {

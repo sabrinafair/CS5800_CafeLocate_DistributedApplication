@@ -192,6 +192,20 @@ package "Application Service :8082" {
             -convertResponse(json: String): List<Cafe>
         }
 
+        class GeoapifyAdapter <<Adapter>> {
+            +retrieve(request: CafeSearchRequest): List<Cafe>
+            -filters(request: CafeSearchRequest): List<String>
+        }
+        class GeoapifyClient {
+            +configured(): boolean
+            +deadline(): long
+            +places(filter, limit, offset, deadline): JsonNode
+            +autocomplete(text: String): JsonNode
+        }
+        class OsmCafeTags {
+            {static} +eligibleKind(tags): boolean
+            {static} +keywords(tags): Set<Keyword>
+        }
         class MockCafeAdapter <<Adapter>> {
             +retrieve(request: CafeSearchRequest): List<Cafe>
         }
@@ -208,6 +222,10 @@ package "Application Service :8082" {
 
     CafeProvider <|.. OverpassAdapter
     CafeProvider <|.. MockCafeAdapter
+    CafeProvider <|.. GeoapifyAdapter
+    GeoapifyAdapter --> GeoapifyClient
+    GeoapifyAdapter ..> OsmCafeTags
+    OverpassAdapter ..> OsmCafeTags
 
     OverpassAdapter --> OverpassClient
     MockCafeAdapter --> MockCafeDataSource
@@ -226,6 +244,9 @@ package "Application Service :8082" {
             +createProvider(): CafeProvider
         }
 
+        class GeoapifyProviderFactory {
+            +createProvider(): CafeProvider
+        }
         class MockProviderFactory {
             +createProvider(): CafeProvider
         }
@@ -233,6 +254,9 @@ package "Application Service :8082" {
 
     CafeProviderFactory <|-- OverpassProviderFactory
     CafeProviderFactory <|-- MockProviderFactory
+    CafeProviderFactory <|-- GeoapifyProviderFactory
+    GeoapifyProviderFactory ..> GeoapifyAdapter : creates
+    GeoapifyProviderFactory --> GeoapifyClient
 
     OverpassProviderFactory ..> OverpassAdapter : creates
     MockProviderFactory ..> MockCafeAdapter : creates
@@ -330,6 +354,23 @@ package "Application Service :8082" {
         +cafeProvider(): CafeProvider
     }
 
+    class LocationController <<RestController>> {
+        +autocomplete(q: String): ResponseEntity
+    }
+    class CityAutocompleteService <<Service>> {
+        +suggest(query: String): List<CitySuggestion>
+    }
+    class CitySuggestion <<DTO>> {
+        +city: String
+        +state: String
+        +country: String
+        +location: GeoPoint
+    }
+    LocationController --> CityAutocompleteService
+    CityAutocompleteService --> GeoapifyClient
+    CityAutocompleteService ..> CitySuggestion
+    CitySuggestion --> GeoPoint
+    ApplicationConfig --> GeoapifyClient : configures server-only credential
     ApplicationConfig --> CafeProviderFactory : selects factory
 
     SearchController --> CafeRetrievalService

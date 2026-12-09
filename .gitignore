@@ -7,3 +7,7 @@ data/
 **/data/
 *.mv.db
 *.trace.db
+
+# Never commit local secret environment files.
+.env
+.env.*

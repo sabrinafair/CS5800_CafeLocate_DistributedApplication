@@ -1,6 +1,6 @@
-# CaféLocaté — Stage 6: Accounts and sessions
+# CaféLocaté — Stage 7 extension: Geoapify provider and city autocomplete
 
-Graduate distributed software engineering application. This is the **sixth incremental source snapshot**, not the finished application. No Docker is used.
+Graduate distributed software engineering application. This is the **Stage 7 extended source snapshot**, not the finished application. No Docker is used.
 
 ## Requirements
 
@@ -49,8 +49,8 @@ Records provide immutable Java 19 data contracts and Jackson-compatible property
 
 ## Stage 2: retrieval
 
-- `CafeProvider` is the common Adapter target. `OverpassAdapter` converts OSM JSON and `MockCafeAdapter` exposes fixed fictional data.
-- `CafeProviderFactory` and its two concrete subclasses implement Factory Method; `ApplicationConfig` chooses one singleton provider at startup.
+- `CafeProvider` is the common Adapter target. `OverpassAdapter` converts OSM JSON and `MockCafeAdapter` exposes fixed fictional data; `GeoapifyAdapter` converts Geoapify Places GeoJSON with original OSM tag evidence.
+- `CafeProviderFactory` and its three concrete subclasses implement Factory Method; `ApplicationConfig` chooses one singleton provider at startup.
 - Overpass uses a single form-encoded POST, radius in metres or map bounds, and a configurable 10-second HTTP deadline including the body. `out center` supplies representative coordinates for ways and relations.
 - Eligible tags: `amenity=cafe` or `shop=bakery`. Named establishments only, approved keyword mappings, optional missing details, OSM type-ID identifiers. Malformed or incomplete upstream responses are failures, not empty successes.
 - The mock returns seven candidates around the fictional reference location 34.05, -117.75. The Discovery Service will perform authoritative distance/bounds/keyword filtering and sorting; neither adapter implements those operations.
@@ -278,7 +278,7 @@ java -jar application-service/target/application-service-0.1.0-SNAPSHOT.jar --sp
 - [ ] Desktop: flush header, equal columns, list scrolling, floating account menu with no layout movement. Mobile emulation at 390px and 320px: switch list/map, no horizontal overflow, icon cards and forms accessible.
 - [ ] Register a fictional account, automatic sign-in; reload and reopen account menu (server session); duplicate email redirects to login, duplicate username gives inline error; required-field and invalid-credential errors; logout and login via email/username. Search remains public. Verify CSRF cookie/header and rotated token in Network.
 - [ ] Exercise unavailable API/broker and polling timeout via controlled tests; verify prior results remain. Expired cached search prompts a new search. Restart Application Service: accounts persist, sessions do not. Restart Discovery: cache is lost.
-- [ ] Restart Application Service without mock profile for live Overpass demonstration; real results and available metadata vary. Do not equate mock data with a live API call.
+- [ ] Restart Application Service using Geoapify as described below for a live demonstration; real results and available metadata vary. Overpass is retained but the user reported failures. Do not equate mock data with a live API call.
 
 Optional pure browser helper tests (Node 22, no dependencies; not required for Maven):
 
@@ -287,3 +287,82 @@ node --experimental-default-type=module application-service/src/test/frontend/co
 ```
 
 Stage 7 verification in the authoring environment: JS syntax and helper tests passed; CSS syntax and archive/POM checks passed. Managed Chromium blocked local navigation, CDN DNS failed, and Maven/dependency jars were unavailable, so full visual/browser/Spring/JUnit/Leaflet runtime verification is pending. See `docs/verification.md` and the updated development/demo notebook. Final Selenium/JUnit browser acceptance and complete distributed end-to-end tests are planned for the next stage.
+
+
+## Stage 7 extension: Geoapify (recommended live provider)
+
+The user reported failures from both tested Overpass endpoints and a successful standalone Geoapify Places request. Overpass is still the default provider, and the mock profile is still available; no automatic fallback. All three use the existing `CafeProvider` and Factory Method. See [specification amendment](docs/specifications-stage7-geoapify.md), [acceptance criteria](docs/acceptance-criteria.md), and [updated UML](docs/uml/).
+
+### Windows setup (PowerShell)
+
+Build from the project root first:
+
+```powershell
+mvn clean verify
+```
+
+Start standalone Kafka as described above, then start the Discovery Service in its own terminal (unchanged):
+
+```powershell
+java -jar cafe-discovery-service/target/cafe-discovery-service-0.1.0-SNAPSHOT.jar
+```
+
+In the separate Application Service terminal, securely enter your existing Geoapify key without embedding it in shell history. This works with Windows PowerShell 5.1 and later:
+
+```powershell
+$secret = Read-Host 'Geoapify API key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+try {
+    $env:GEOAPIFY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    $secret.Dispose()
+    Remove-Variable secret, ptr
+}
+java -jar application-service/target/application-service-0.1.0-SNAPSHOT.jar --cafelocate.provider=geoapify
+```
+
+The key is inherited by the Java process and never supplied as a Java command-line argument. After stopping the Application Service, clear the current terminal variable using `Remove-Item Env:GEOAPIFY_API_KEY`. Do not share the key in chat/screenshots, application.properties, `.env`, source, Git commits, shell transcripts or diagnostic HTTP request logs. Configure the key in Geoapify MyProjects and restrict it appropriately for the server. No key is required for Maven tests. Test fixtures contain only a fake placeholder token. Do not enable HTTP wire logging while using a real key.
+
+| Provider | Application Service startup |
+|---|---|
+| Geoapify | `--cafelocate.provider=geoapify` (key required) |
+| Overpass | `--cafelocate.provider=overpass` (default; no Places key required) |
+| Mock | `--spring.profiles.active=mock` (deterministic, no Places key required) |
+
+Do not combine conflicting profile/property options. City autocomplete uses Geoapify independently of the selected café provider; if key is absent it displays a friendly unavailable notice and preserves manual/current location. Key required for live autocomplete even in mock mode. Provider can be selected by `CAFELOCATE_PROVIDER` or normal Spring command-line configuration. Endpoints and timeout are configurable; default Places URL `https://api.geoapify.com/v2/places`, autocomplete URL `https://api.geoapify.com/v1/geocode/autocomplete`, `cafelocate.geoapify.timeout=10s` (maximum 10s). Keep defaults unless local test endpoints are needed.
+
+### New city autocomplete endpoint
+
+```powershell
+Invoke-RestMethod 'http://localhost:8082/api/locations/autocomplete?q=Pomona'
+```
+
+Returns at most five `city`, `state` (nullable), `country`, `location.latitude`, `location.longitude` suggestions, or `[]`. HTTP 400 `INVALID_LOCATION_QUERY` for >120 characters/control characters; 502 `AUTOCOMPLETE_UNAVAILABLE` if unavailable. Browser calls this endpoint, not Geoapify, after 400 ms debounce. No Kafka event is produced during lookup.
+
+### Places query behavior
+
+- Categories `catering.cafe` and `commercial.food_and_drink.bakery`; original OSM `amenity=cafe` or `shop=bakery`, named records and stable OSM IDs still required. Both live adapters share `OsmCafeTags`, preserving all eight exact positive keyword rules. Discovery applies final AND logic and distance/bounds/sort.
+- Circle search uses metres, map search rectangle uses visible geographic boundaries; crossing antimeridian splits rectangles. Geoapify uses pages of 500, offset pagination and OSM-ID deduplication; maximum 20 page requests in one shared 10-second deadline. Any failure or cap that prevents completion returns 502 instead of publishing partial data. Real API results are not guaranteed exhaustive; use a smaller area if a dense search reaches quota, time, provider or broker size limits. No automatic retries/fallback. Geoapify account quota/rate limits apply; the local public autocomplete endpoint is not a production quota-protection mechanism.
+- Original browser and Kafka workflow, H2, session auth, mock, cache TTL and all other search endpoints remain unchanged. Geoapify attribution appears in the picker and Geoapify results; Leaflet retains OSM tile attribution.
+
+### Focused tests and local browser checklist
+
+```powershell
+mvn -pl application-service -am "-Dtest=GeoapifyAdapterTest,GeoapifyClientTest,LocationControllerTest,ProviderConfigurationTest,FrontendPageControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+```
+
+Use `mvn clean verify` for full regression. Optional Node checks (no npm install):
+
+```powershell
+node application-service/src/test/frontend/core.test.mjs
+node application-service/src/test/frontend/autocomplete.test.mjs
+```
+
+1. With `geoapify` and key configured, open http://localhost:8082. Verify the browser tab icon is the original indigo cup, and header/card styling is unchanged. Inspect the Network panel: only the server calls Geoapify; browser requests contain no key.
+2. Click location control; type `Pomona`. Verify ~400 ms debounce, at most five city/state/country suggestions, no POST to café endpoints while typing. Select one and confirm map recenters. Use location returns to criteria; prior radius and keyword selections are unchanged. No POST until Search. Cancel preserves old results. Try current location and manual map. With no key or no matches, confirm a friendly message and manual path.
+3. Search 5 or 20 miles with no keywords, then Wi-Fi AND Outdoor Seating. Live data varies; verify every returned café matches both selected tags and radius. Pan/zoom, Search This Area; verify bounds request, not radius. Sort and view details without another POST or Kafka event.
+4. Verify 202 follows broker ACK, poll 404/200, empty result handling, and 502 on upstream failure. Test Mock independently for deterministic 7/4/2/1/0 counts. Restore your normal provider after test.
+5. Check all approved pages on desktop/mobile, especially picker suggestion overlay, manual map, keyboard selection, Cancel and favicon. Check Geoapify/OSM attribution. Confirm account workflows unchanged.
+
+Authoring verification: optional JS tests and source/archive checks performed; Maven/JUnit, full Spring/Kafka, actual live Geoapify requests and browser visual verification are pending local execution. Synthetic fixtures are based on documented response shapes, not captured live data.

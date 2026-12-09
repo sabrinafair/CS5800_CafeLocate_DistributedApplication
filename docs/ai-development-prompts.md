@@ -31,3 +31,8 @@ Stage 6 implements the three existing account endpoints, real H2 uniqueness, BCr
 ## Stage 7
 
 User requested a full-width top navigation bar, design review before coding, and continuing development/demo notes. User selected outlined location control plus standalone filter icon; equal map/list desktop and mobile tabs; icon keyword selection cards; one white-panel radius slider with raspberry filled track/dial; open cafe details; floating account dropdown (no layout shift, subtle shadow); centered white login/registration forms. Final instruction: "All frontend design choices are approved. Proceed with Stage 7 frontend implementation using the approved styling and functionality. Continue updating the development and demo notes." No new backend API, runtime service or design pattern.
+
+
+## Stage 7 extension — user-approved Geoapify integration
+
+User reported original Overpass permanent ban and alternative Overpass database error; direct Geoapify Places PowerShell request returned 200. User requested third configurable adapter/client/factory, exact keyword semantics, radius/bounds, 10-second timeout, pagination, environment-only key and deterministic JUnit tests; favicon using exact existing coffee icon; 400 ms city autocomplete, at most five suggestions, map recentering, explicit Search, fallback to current/manual location, no unrelated changes; update specifications, UML, acceptance criteria, tests and README.

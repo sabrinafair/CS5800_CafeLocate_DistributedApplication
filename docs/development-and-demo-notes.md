@@ -590,3 +590,92 @@ sequenceDiagram
 - During demo, show the same architecture and seven patterns from prior stages; use Network panel to distinguish search 202, polling 404/200, cached reads, and account POSTs with CSRF. Use browser location override at 34.05, -117.75 before first load. Live Overpass demonstration requires restarting Application Service without mock profile.
 
 **Current next action:** local Stage 7 Maven and browser verification, then final Stage 8 acceptance tests (including Selenium), full two-service end-to-end test, standalone Kafka setup verification, documentation and submission/demo readiness. No architecture or feature-scope change.
+
+## 16. Stage 7 extension — Geoapify provider, city autocomplete and favicon (2026-12-08)
+
+### Why the requirements changed
+
+During Stage 7 live testing, the user reported that the original Overpass endpoint returned a permanent-ban error and an alternative returned an internal database error. A direct PowerShell call to Geoapify Places returned HTTP 200 with real OSM-derived café records and raw OSM tags. This was the user's standalone API test, not yet an end-to-end test of our new adapter. They approved adding Geoapify as a third provider and city autocomplete, not replacing the architecture or relaxing the keyword rules.
+
+### Architecture and pattern demonstration
+
+The Application Service remains the sole owner of live API access. Factory Method selects `OverpassProviderFactory`, `MockProviderFactory` or `GeoapifyProviderFactory` at startup; each creates a `CafeProvider` adapter. `GeoapifyAdapter` normalizes raw OSM-tag evidence and coordinates from GeoJSON into the original `Cafe` model. `OsmCafeTags` consolidates the old Overpass mapping without changing its rules. Discovery Service, Kafka topic/event, Builder, Observer, Facade, Chain and Strategy stay unchanged. A standalone city lookup endpoint, `GET /api/locations/autocomplete?q=...`, is owned by the Application Service and does not use Kafka or Discovery. It returns city, state if available, country and coordinates only. The same GeoapifyClient transports both live Geoapify requests; the API key is read from `GEOAPIFY_API_KEY` in the Application Service process only.
+
+```mermaid
+flowchart TD
+    B[Browser] -->|POST existing cafe search| A[Application Service :8082]
+    A --> F{Configured Factory Method}
+    F --> O[OverpassAdapter]
+    F --> M[MockCafeAdapter]
+    F --> G[GeoapifyAdapter]
+    O --> OS[Overpass API]
+    M --> FIX[Deterministic fixture]
+    G --> C[GeoapifyClient]
+    C --> GP[Geoapify Places API]
+    O --> T[Shared exact OSM tag rules]
+    G --> T
+    T --> E[Existing Cafe list / Observer]
+    M --> E
+    E --> K[Kafka cafe.search.retrieved]
+    K --> D[Discovery Service :8081]
+    D --> FC[Filter AND / Haversine or bounds / sort / cache]
+    B -->|GET cached results or details| D
+    B -->|GET city autocomplete| L[LocationController / CityAutocompleteService]
+    L --> C
+    C --> GC[Geoapify Address Autocomplete API]
+    ENV[GEOAPIFY_API_KEY server environment] -.-> C
+```
+
+Geoapify uses Places categories `catering.cafe,commercial.food_and_drink.bakery` as candidate selectors, not as keyword proof. Raw OSM tags still determine eligibility and positive keyword evidence; OSM ID and element type preserve the existing identifier format. Normalized Geoapify name/address/hours/contact can fill optional fields, but never infer keywords. Radius is converted to metres; map rectangles use visible bounds, splitting antimeridian crossings. Page size is 500 and offset increments by 500 until a short/empty page. The 20-page total guard and single 10-second deadline apply across all pages and rectangles; deduplicate by OSM ID. Do not publish incomplete results if page retrieval fails, deadline/cap is reached, or the response is malformed. Actual provider coverage, quotas and existing Kafka message limits mean the system is not an exhaustive regional export. No fallback or retries have been introduced.
+
+### Frontend workflow
+
+The existing location control opens the same styled picker, now with a city input, suggestion dropdown and current-location option. Type two or more characters (max 120), debounce 400 ms, cancel superseded requests, ignore late results, and show at most five city/state/country suggestions. Selecting a city sets draft coordinates and centers the interactive picker map immediately. Use location confirms draft; when entered from home, the browser opens Search Criteria with the city selected, preserving radius, keywords and sorting. Only Search submits the café request. Cancel returns to the previous search and view. Initial automatic geolocation and existing manual map behavior outside the city path remain as before. Missing/no-match results do not disable current/manual selection. Browser favicon uses the exact `icons.js` coffee path, transparent background and #3E3C6E. Small Geoapify and OSM attribution links are shown when required.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant B as Browser picker
+    participant A as Application Service :8082
+    participant G as Geoapify
+    U->>B: Type city name
+    B->>B: Debounce 400 ms and cancel stale request
+    B->>A: GET /api/locations/autocomplete?q=...
+    A->>G: HTTPS city lookup (server key; limit 5)
+    alt Success
+        G-->>A: GeoJSON city features
+        A-->>B: 200 bounded city suggestions
+        U->>B: Select city
+        B->>B: Update draft coordinates; center picker map
+        U->>B: Use location
+        B->>B: Preserve radius / keywords / sort
+        alt User presses Search
+            B->>A: POST /api/cafes/search
+            Note over A: Normal provider / Observer / Kafka flow
+        else User cancels
+            B->>B: Preserve previous completed search
+        end
+    else Missing key, failure, or no matches
+        A-->>B: 502 or empty 200
+        B-->>U: Offer current location or manual map
+    end
+    Note over B,G: No cafe search or Kafka event from typing or city selection
+```
+
+### Specifications, implementation and tests
+
+- Current numbered specification amendment: `docs/specifications-stage7-geoapify.md` (original Word document remains the baseline; amendment supersedes affected clauses). AC-5 generalized to either live provider; AC-23–30 appended. Updated three affected original PlantUML files (class, component, search sequence) and added `07-city-autocomplete-sequence.puml`; remaining five original diagrams unchanged.
+- New Java files: `GeoapifyClient`, `GeoapifyAdapter`, `GeoapifyProviderFactory`, `OsmCafeTags`, `CityAutocompleteService`, `LocationController`, `CitySuggestion`. Existing `ApplicationConfig`, `SecurityConfig`, `OverpassAdapter`, `FrontendPageController` modified narrowly. No POM, discovery-service, shared-contracts, Kafka or account changes.
+- New frontend files: `autocomplete.js`, `favicon.svg`; existing shell/CSS/app.js extend location picker and attribution. Updated JavaScript tests exercise debounce, max suggestions, stale response cancellation and outage. JUnit fixture-based `GeoapifyAdapterTest`, `GeoapifyClientTest` loopback HTTP and `LocationControllerTest` MVC; existing provider and frontend tests extended. Fixtures are synthetic and do not require a real key.
+- Implementation choices: keep Overpass default for backward compatibility; Geoapify recommended for live demo. Selected Geoapify without key fails startup; other providers still run, lookup unavailable without key. City lookup accepts 2–120 characters. The 500-page size and 20-page cap are protective limits, not a new product search filter. No retry, silent fallback or partial publication. City navigation temporarily carries selected public city label/coordinates in criteria URL; not a saved preference. Existing visual design retained.
+
+### Demo talking points and verification
+
+1. Show the same original architecture. Explain the live Overpass failure motivated extension at the Adapter/Factory seam, not a redesign. Show `ApplicationConfig` choosing one factory, raw tags mapping and original Discovery AND logic. Emphasize one overall 10-second deadline and deduplication, not 10 seconds per page. Overpass and mock remain available.
+2. Run the full Maven regression, then Kafka and both services. In the Application Service terminal load the key via the secure PowerShell prompt in README and launch with `--cafelocate.provider=geoapify`. Never display the key during the demo. Open http://localhost:8082 and show the favicon. The browser Network panel should show same-origin city GET, not a direct Geoapify URL.
+3. Type a city, show up to five results, select and show map recenter, preserve radius and keywords. Use location then Search. Demonstrate no POST/Kafka before Search, and that explicit Search uses the unchanged 202/poll/200 flow. Sort and open details with cached GETs only. Compare radius and map bounds. Show unavailable lookup fallback, no new account functionality. Use mock for known deterministic fixture counts; live Geoapify results vary by location and tags.
+4. Review all AC-1–30. New Java tests authored, optional Node tests executed; full Maven/JUnit and browser/live verification still require Windows local execution. Original reported standalone HTTP 200 is evidence of Geoapify availability at that time, not evidence that the new integration passes.
+
+External docs reviewed: https://apidocs.geoapify.com/docs/places/ ; https://apidocs.geoapify.com/how-to/place-discovery/paginate-place-results/ ; https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/ ; https://www.geoapify.com/pricing/ .
+
+**Current next action:** build this Stage 7 extended snapshot and test live Geoapify plus city selection locally before Stage 8. Keep updating this notebook through final acceptance and demo preparation.

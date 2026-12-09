@@ -8,6 +8,7 @@ import edu.cpp.cafelocate.application.domain.provider.CafeProvider;
 import edu.cpp.cafelocate.shared.model.*;
 import edu.cpp.cafelocate.shared.request.CafeSearchRequest;
 import java.util.*;
+import static edu.cpp.cafelocate.application.infrastructure.adapter.OsmCafeTags.*;
 
 /** DESIGN PATTERN: Adapter. Translates Overpass queries and OSM JSON into the CafeProvider
  * contract, so retrieval does not depend on external data formats. Discovery owns final
@@ -72,8 +73,7 @@ public class OverpassAdapter implements CafeProvider {
     private Cafe convertElement(JsonNode element) {
         JsonNode tags = element.path("tags");
         String name = text(tags, "name");
-        boolean isCafe = has(tags, "amenity", "cafe");
-        if (name == null || (!isCafe && !has(tags, "shop", "bakery"))) return null;
+        if (!eligible(tags)) return null;
         String type = element.path("type").asText();
         if (!Set.of("node", "way", "relation").contains(type)) return null;
         JsonNode id = element.path("id");
@@ -88,34 +88,4 @@ public class OverpassAdapter implements CafeProvider {
                 text(tags, "opening_hours"), first(text(tags, "phone"), text(tags, "contact:phone")), keywords(tags));
     }
 
-    private static Set<Keyword> keywords(JsonNode tags) {
-        EnumSet<Keyword> result = EnumSet.noneOf(Keyword.class);
-        if (has(tags,"drink:coffee","yes") || has(tags,"amenity","cafe") || has(tags,"coffee","yes")) result.add(Keyword.COFFEE);
-        if (has(tags,"drink:tea","yes")) result.add(Keyword.TEA);
-        if (has(tags,"pastry","yes") || has(tags,"food:cake","yes") || has(tags,"food:bagel","yes")) result.add(Keyword.BAKED_GOODS);
-        if (has(tags,"wheelchair","yes")) result.add(Keyword.WHEELCHAIR_ACCESSIBLE);
-        if (has(tags,"dog","yes")) result.add(Keyword.DOG_FRIENDLY);
-        if (has(tags,"internet_access","wlan")) result.add(Keyword.WIFI);
-        if (has(tags,"indoor_seating","yes")) result.add(Keyword.INDOOR_SEATING);
-        if (has(tags,"outdoor_seating","yes")) result.add(Keyword.OUTDOOR_SEATING);
-        return result;
-    }
-
-    private static String address(JsonNode tags) {
-        String full = text(tags, "addr:full");
-        if (full != null) return full;
-        String street = join(" ", text(tags,"addr:housenumber"), text(tags,"addr:street"));
-        String city = join(" ", text(tags,"addr:city"), text(tags,"addr:state"), text(tags,"addr:postcode"));
-        return join(", ", street, city, text(tags,"addr:country"));
-    }
-    private static String join(String separator, String... values) {
-        List<String> parts = Arrays.stream(values).filter(Objects::nonNull).toList();
-        return parts.isEmpty() ? null : String.join(separator, parts);
-    }
-    private static String first(String a, String b) { return a == null ? b : a; }
-    private static boolean has(JsonNode tags, String key, String value) { return value.equals(text(tags,key)); }
-    private static String text(JsonNode tags, String key) {
-        JsonNode value = tags.path(key);
-        return value.isTextual() && !value.textValue().isBlank() ? value.textValue().strip() : null;
-    }
 }

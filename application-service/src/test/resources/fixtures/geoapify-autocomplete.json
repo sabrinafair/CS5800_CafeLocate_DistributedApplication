@@ -1,0 +1,47 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "result_type": "city",
+        "city": "Pomona",
+        "state": "California",
+        "country": "United States",
+        "lat": 34.055,
+        "lon": -117.75
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "result_type": "city",
+        "city": "Pomona",
+        "state": "Queensland",
+        "country": "Australia",
+        "lat": -26.37,
+        "lon": 152.85
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "result_type": "street",
+        "city": "Pomona",
+        "country": "United States",
+        "lat": 34,
+        "lon": -117
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "result_type": "city",
+        "city": "Bad",
+        "country": "Test",
+        "lat": 999,
+        "lon": 0
+      }
+    }
+  ]
+}

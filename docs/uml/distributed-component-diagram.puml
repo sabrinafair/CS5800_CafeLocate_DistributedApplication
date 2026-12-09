@@ -18,7 +18,13 @@ rectangle "Application Service\nSpring Boot - Port 8082" {
     component "Search REST API" as SearchAPI
     component "Cafe Retrieval Service" as Retrieval
     component "Provider Factory" as Factory
+    component "CafeProvider" as Provider
     component "Overpass Adapter" as Adapter
+    component "Geoapify Adapter" as GeoAdapter
+    component "Mock Cafe Adapter" as MockAdapter
+    component "Geoapify Client" as GeoClient
+    component "Location REST API" as LocationAPI
+    component "City Autocomplete Service" as CityService
     component "Spring Event Publisher" as EventPublisher
     component "Cafes Retrieved Listener" as Listener
     component "Kafka Producer" as Producer
@@ -40,6 +46,8 @@ rectangle "Cafe Discovery Service\nSpring Boot - Port 8081" {
 cloud "External Public APIs" {
     component "OpenStreetMap\nOverpass API" as Overpass
     component "OpenStreetMap\nTile Service" as Tiles
+    component "Geoapify Places API" as Places
+    component "Geoapify Address Autocomplete API" as Autocomplete
 }
 component "Apache Kafka\nPort 9092\nTopic: cafe.search.retrieved" as Kafka
 
@@ -49,14 +57,27 @@ Browser --> WebResources : HTTP / Load pages
 Frontend --> Leaflet
 Leaflet --> Tiles : Retrieve map tiles
 Frontend --> SearchAPI : REST / POST search
+Frontend --> LocationAPI : REST / GET city suggestions
 Frontend --> AccountAPI : REST / Register,\nLogin, Logout
 Frontend --> DiscoveryAPI : REST / GET results,\nSorting, Cafe details
 
 ' APPLICATION SERVICE
 SearchAPI --> Retrieval
-Factory ..> Adapter : creates
-Retrieval --> Adapter
-Adapter --> Overpass : HTTP / Retrieve cafes
+Factory ..> Provider : creates one at startup
+Retrieval --> Provider
+Provider ..> Adapter : selected Overpass
+Provider ..> GeoAdapter : selected Geoapify
+Provider ..> MockAdapter : selected mock
+Adapter --> Overpass : HTTPS / Retrieve cafes
+GeoAdapter --> GeoClient
+GeoClient --> Places : HTTPS / bounded pages
+LocationAPI --> CityService
+CityService --> GeoClient
+GeoClient --> Autocomplete : HTTPS / city suggestions
+note right of GeoClient
+  GEOAPIFY_API_KEY is server-only.
+  No autocomplete events or cache writes.
+end note
 Retrieval --> EventPublisher
 EventPublisher --> Listener : Notify observer
 Listener --> Producer

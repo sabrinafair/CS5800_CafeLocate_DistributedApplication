@@ -13,7 +13,7 @@ box "Application Service :8082" #LightBlue
     participant CafesRetrievedListener as Listener
     participant CafeEventProducer as Producer
 end box
-participant "OpenStreetMap\nOverpass API" as API
+participant "Selected upstream\nOverpass or Geoapify Places" as API
 queue "Kafka\ncafe.search.retrieved" as Kafka
 box "Cafe Discovery Service :8081" #LightGreen
     participant CafeEventConsumer as Consumer
@@ -29,10 +29,17 @@ alt UC-1 - List nearby cafes
     UI -> UI : Obtain current location
     opt Current location unavailable
         UI --> User : Prompt for location
-        User -> UI : Select location on map
+        User -> UI : Select location on map or choose city
+        note over UI : City selection waits for Search; see 07-city-autocomplete-sequence.puml.
     end
-    UI -> SC : POST /api/cafes/nearby
-    SC -> Builder : Set default criteria
+    alt Initial current/manual location
+        UI -> SC : POST /api/cafes/nearby
+        SC -> Builder : Set default criteria
+    else City selected
+        User -> UI : Confirm location and press Search
+        UI -> SC : POST /api/cafes/search
+        SC -> Builder : Set selected criteria
+    end
     note right of Builder
         Radius: 20 miles
         Keywords: none
@@ -41,7 +48,8 @@ alt UC-1 - List nearby cafes
 else UC-2 - Search based on criteria
     User -> UI : Open search criteria page
     opt User changes location or location unavailable
-        User -> UI : Select location on map
+        User -> UI : Select location on map or choose city
+        note over UI : City selection waits for Search; see 07-city-autocomplete-sequence.puml.
     end
     User -> UI : Select radius and keywords
     alt User cancels
@@ -89,9 +97,22 @@ opt Search request submitted
         Builder --> SC : CafeSearchRequest
         SC -> Retrieval : submitSearch(request)
         Retrieval -> Provider : retrieve(request)
-        Provider -> API : Execute Overpass query
-        alt API unavailable or timeout (10 seconds)
-            API --> Provider : Error or timeout
+        alt Live provider (Overpass or Geoapify)
+            Provider -> API : Retrieve candidates (radius or bounds)
+            note over Provider, API
+                Geoapify: limit 500, offset pagination; one 10-second deadline.
+                No retry or incomplete-page publication.
+            end note
+            alt Upstream failure or timeout
+                API --> Provider : Error or incomplete result
+            else Complete retrieval
+                API --> Provider : OSM-derived JSON
+                Provider -> Provider : Convert JSON to Cafe objects
+            end
+        else Mock provider
+            Provider -> Provider : Read deterministic mock candidates
+        end
+        alt Retrieval failed
             Provider --> Retrieval : UpstreamUnavailableException
             Retrieval --> SC : Error
             SC --> UI : HTTP 502 UPSTREAM_UNAVAILABLE
@@ -99,9 +120,7 @@ opt Search request submitted
             note over Retrieval, Kafka
                 No Kafka event is published.
             end note
-        else Successful API response
-            API --> Provider : OpenStreetMap JSON
-            Provider -> Provider : Convert JSON to Cafe objects
+        else Retrieval succeeded
             Provider --> Retrieval : List<Cafe>
             Retrieval -> Retrieval : Generate searchId
             Retrieval -> Publisher : publishEvent(CafesRetrievedEvent)

@@ -791,3 +791,15 @@ dialog::backdrop {
     transition: none !important;
   }
 }
+
+/* City field extends the existing location picker without changing page layouts. */
+.city-field { position: relative; display:grid; gap:5px; min-width:0; }
+.city-field input { width:100%; min-width:0; min-height:44px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; color:var(--indigo); background:white; font:inherit; }
+.city-suggestions { list-style:none; position:absolute; top:calc(1.2em + 50px); left:0; right:0; margin:0; padding:4px; background:white; border:1px solid var(--border); border-radius:10px; box-shadow:0 3px 8px rgba(32,32,53,.12); z-index:1100; max-height:210px; overflow:auto; }
+.city-suggestions[hidden] { display:none; }
+.city-suggestions button { width:100%; text-align:left; padding:10px 12px; min-height:40px; background:white; border:0; border-radius:6px; overflow-wrap:anywhere; }
+.city-suggestions button:hover,.city-suggestions button:focus-visible { background:#F5F6F8; }
+#city-status:empty { display:none; }
+
+.data-credit { color:var(--muted); font-size:.72rem; line-height:1.4; margin:4px 0; }
+.data-credit a { text-decoration:underline; }

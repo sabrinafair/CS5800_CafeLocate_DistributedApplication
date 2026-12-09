@@ -25,6 +25,15 @@ class ProviderConfigurationTest {
             assertThat(context.getBean(CafeProvider.class)).isInstanceOf(MockCafeAdapter.class);
         });
     }
+    @Test void geoapifyIsSelectedAtStartup() {
+        runner.withPropertyValues("cafelocate.provider=geoapify", "GEOAPIFY_API_KEY=fixture-token-not-a-real-key").run(context -> {
+            assertThat(context).hasSingleBean(CafeProvider.class);
+            assertThat(context.getBean(CafeProvider.class)).isInstanceOf(GeoapifyAdapter.class);
+        });
+    }
+    @Test void geoapifyWithoutKeyFailsStartup() {
+        runner.withPropertyValues("cafelocate.provider=geoapify", "GEOAPIFY_API_KEY=").run(context -> assertThat(context).hasFailed());
+    }
     @Test void unknownProviderFailsStartup() {
         runner.withPropertyValues("cafelocate.provider=unknown").run(context -> assertThat(context).hasFailed());
     }

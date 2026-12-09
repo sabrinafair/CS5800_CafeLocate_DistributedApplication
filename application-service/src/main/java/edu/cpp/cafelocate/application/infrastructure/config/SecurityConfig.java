@@ -37,7 +37,7 @@ public class SecurityConfig {
         return http.authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/search.html", "/map.html",
-                                "/cafe-details.html", "/register.html", "/login.html", "/css/**", "/js/**").permitAll()
+                                "/cafe-details.html", "/register.html", "/login.html", "/css/**", "/js/**", "/favicon.svg", "/api/locations/autocomplete").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/cafes/nearby", "/api/cafes/search", "/api/cafes/map-search",
                                 "/api/accounts", "/api/accounts/login", "/api/accounts/logout").permitAll()
                         .anyRequest().denyAll())

@@ -1,0 +1,245 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 1,
+            "osm_type": "n",
+            "name": "All Tags Cafe",
+            "amenity": "cafe",
+            "drink:tea": "yes",
+            "pastry": "yes",
+            "wheelchair": "yes",
+            "dog": "yes",
+            "internet_access": "wlan",
+            "indoor_seating": "yes",
+            "outdoor_seating": "yes",
+            "addr:full": "123 Test Street",
+            "opening_hours": "Mo-Fr 07:00-18:00",
+            "contact:phone": "+1 555 0100"
+          }
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": "2",
+            "osm_type": "w",
+            "name": "Plain Bakery",
+            "shop": "bakery",
+            "wheelchair": "limited",
+            "dog": "no",
+            "internet_access": "yes",
+            "outdoor_seating": "no"
+          }
+        },
+        "formatted": "2 Test Street"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 3,
+            "osm_type": "r",
+            "name": "Tea Bakery",
+            "shop": "bakery",
+            "drink:coffee": "yes",
+            "drink:tea": "yes",
+            "food:bagel": "yes"
+          }
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 4,
+            "osm_type": "n",
+            "amenity": "cafe"
+          }
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 5,
+            "osm_type": "n",
+            "name": "Restaurant",
+            "amenity": "restaurant"
+          }
+        },
+        "categories": [
+          "catering.cafe"
+        ]
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 1,
+            "osm_type": "n",
+            "name": "All Tags Cafe",
+            "amenity": "cafe",
+            "drink:tea": "yes",
+            "pastry": "yes",
+            "wheelchair": "yes",
+            "dog": "yes",
+            "internet_access": "wlan",
+            "indoor_seating": "yes",
+            "outdoor_seating": "yes",
+            "addr:full": "123 Test Street",
+            "opening_hours": "Mo-Fr 07:00-18:00",
+            "contact:phone": "+1 555 0100"
+          }
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 999,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 6,
+            "osm_type": "n",
+            "name": "Bad Coordinates",
+            "amenity": "cafe"
+          }
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          999
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 7,
+            "osm_type": "x",
+            "name": "Bad ID",
+            "amenity": "cafe"
+          }
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lat": 34.06,
+        "lon": -117.75,
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "raw": {
+            "osm_id": 8,
+            "osm_type": "n",
+            "shop": "bakery",
+            "coffee": "yes",
+            "food:cake": "yes"
+          }
+        },
+        "name": "Coffee Bakery",
+        "opening_hours": "Mo-Fr 08:00-15:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.75,
+          34.06
+        ]
+      }
+    }
+  ]
+}

@@ -23,7 +23,9 @@ class FrontendPageControllerTest {
                 .andExpect(content().contentTypeCompatibleWith("text/html"))
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(content().string(containsString("name=\"session-username\" content=\"\"")))
-                .andExpect(cookie().exists("XSRF-TOKEN"));
+                .andExpect(cookie().exists("XSRF-TOKEN"))
+                .andExpect(content().string(containsString("href=\"/favicon.svg\"")))
+                .andExpect(content().string(containsString("id=\"city-input\"")));
         }
     }
     @Test void authenticatedPageEscapesPrincipal() throws Exception {
@@ -34,5 +36,7 @@ class FrontendPageControllerTest {
     @Test void browserAssetsArePublic() throws Exception {
         mvc.perform(get("/css/styles.css")).andExpect(status().isOk());
         mvc.perform(get("/js/app.js")).andExpect(status().isOk());
+        mvc.perform(get("/js/autocomplete.js")).andExpect(status().isOk());
+        mvc.perform(get("/favicon.svg")).andExpect(status().isOk()).andExpect(content().string(containsString("#3E3C6E")));
     }
 }

@@ -1,0 +1,42 @@
+@startuml
+title UC-1 / UC-2 / UC-3 - Select search city
+actor User
+boundary "Browser / location picker" as UI
+box "Application Service :8082" #LightBlue
+    control LocationController as LC
+    control CityAutocompleteService as CS
+    participant GeoapifyClient as Client
+end box
+participant "Geoapify Address Autocomplete API" as API
+User -> UI : Open location field and type city
+UI -> UI : Debounce 400 ms; cancel stale lookup
+UI -> LC : GET /api/locations/autocomplete?q=city
+LC -> LC : Validate query (2-120 characters)
+LC -> CS : suggest(query)
+CS -> Client : autocomplete(query)
+Client -> API : HTTPS GET type=city, limit=5
+note right of Client : API key from environment only
+alt Valid upstream response
+    API --> Client : GeoJSON features
+    Client --> CS : Feature array
+    CS -> CS : Validate city coordinates; limit to five
+    CS --> LC : List<CitySuggestion>
+    LC --> UI : HTTP 200 (possibly [])
+    UI --> User : City, state if available, country
+    opt User chooses suggestion
+        User -> UI : Select city
+        UI -> UI : Set draft coordinates and center picker map
+        User -> UI : Use location
+        UI -> UI : Preserve radius/keywords; show search criteria
+    end
+else Upstream unavailable / key absent / timeout
+    Client --> CS : UpstreamUnavailableException
+    CS --> LC : Failure
+    LC --> UI : 502 AUTOCOMPLETE_UNAVAILABLE
+    UI --> User : Suggest current location / manual map
+end
+note over UI,Client
+  No cafe search, Kafka event or Discovery cache write during lookup or selection.
+  Only pressing Search submits POST /api/cafes/search.
+end note
+@enduml

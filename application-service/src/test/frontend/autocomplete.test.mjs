@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {cityAutocomplete,cityLabel} from '../../main/resources/static/js/autocomplete.js';
+const city={city:'Pomona',state:'California',country:'United States',location:{latitude:34.05,longitude:-117.75}};
+assert.equal(cityLabel(city),'Pomona, California, United States');
+let scheduled, results, status, calls=[], resolveFirst;
+const ac=cityAutocomplete({schedule:(f,ms)=>{assert.equal(ms,400); scheduled=f;return 1;},unschedule:()=>{scheduled=null;},onResults:r=>results=r,onStatus:s=>status=s,read:(url,opts)=>{calls.push({url,signal:opts.signal});return calls.length===1?new Promise(resolve=>{resolveFirst=resolve;}):Promise.resolve(Array(7).fill(city));}});
+ac.input('P');assert.equal(scheduled,null);ac.input('Po');ac.input('Pomona &');assert.equal(calls.length,0);
+const first=scheduled();assert.ok(calls[0].url.endsWith('Pomona%20%26'));
+ac.input('Claremont');assert.equal(calls[0].signal.aborted,true);await scheduled();assert.equal(results.length,5);
+resolveFirst([]);await first;assert.equal(results.length,5);assert.equal(status,'');
+ac.cancel();assert.deepEqual(results,[]);assert.equal(status,'');
+const failure=cityAutocomplete({schedule:f=>{scheduled=f;return 1;},unschedule:()=>{},onResults:r=>results=r,onStatus:s=>status=s,read:async()=>{throw new Error('outage');}});
+failure.input('Po');await scheduled();assert.match(status,/unavailable/);assert.deepEqual(results,[]);
+console.log('Autocomplete debounce, limit, stale response and fallback checks passed.');
